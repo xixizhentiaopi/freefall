@@ -3,7 +3,8 @@ server that speaks /v1/chat/completions. OpenRouter subclasses this."""
 
 from __future__ import annotations
 
-from typing import AsyncIterator, Sequence
+import os
+from typing import TYPE_CHECKING, AsyncIterator, Sequence
 from urllib.parse import urlsplit
 
 from ..commands import model_space
@@ -11,6 +12,9 @@ from ..config import _is_loopback
 from ..redact import redact_provider_text
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+
+if TYPE_CHECKING:
+    from .openai_responses import OpenAIResponses
 
 OLLAMA_PORT = 11434
 # Thinking off on Ollama. /v1/chat/completions reads `reasoning_effort`
@@ -131,13 +135,21 @@ def is_ollama(vendor: str, base_url: str) -> bool:
         return False
 
 
-def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
+def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider | OpenAIResponses:
     key_vendor = vendor if vendor in config.key_envs else "openai-compatible"
     base_url = config.base_url(vendor)
+    # App-managed credentials are scoped to this URL. Never resolve a user
+    # [keys] alias here, or borrow the account used for speech and decisions.
+    api = os.getenv("FREEFALL_APP_CUSTOM_API") if vendor == "openai-compatible" else None
+    key = os.getenv("FREEFALL_CUSTOM_API_KEY") if api else config.api_key(key_vendor)
+    if api == "responses":
+        from .openai_responses import OpenAIResponses
+
+        return OpenAIResponses(model, api_key=key, base_url=base_url, vendor=vendor)
     think_off = is_ollama(vendor, base_url) and not config.ollama_think(model)
     return OpenAICompatibleProvider(
         model,
-        config.api_key(key_vendor),
+        key,
         base_url,
         vendor=vendor,
         think_off=think_off,

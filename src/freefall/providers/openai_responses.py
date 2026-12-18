@@ -7,7 +7,8 @@ from dataclasses import asdict
 
 import httpx
 
-from ._http import _safe_error_text
+from ..config import _is_loopback
+from ._http import _safe_error_text, timeout_for
 from .base import Frame, Message, ProviderError, StreamTiming, parse_retry_after
 
 
@@ -31,9 +32,10 @@ class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1"):
+    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1", vendor="openai"):
         self.model = model
-        self.name = f"openai:{model}"
+        self.vendor = vendor
+        self.name = f"{vendor}:{model}"
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
 
@@ -48,14 +50,19 @@ class OpenAIResponses:
         }
         if tools:
             body["tools"] = [{"type": "function", **asdict(t)} for t in tools]
-        key = self.api_key or os.environ.get("OPENAI_API_KEY")
-        if not key:
-            raise ProviderError("no OpenAI API key (set OPENAI_API_KEY)")
-        async with httpx.AsyncClient(timeout=60) as client:
+        key = self.api_key
+        options = {"timeout": 60}
+        if self.vendor == "openai":
+            key = key or os.environ.get("OPENAI_API_KEY")
+            if not key:
+                raise ProviderError("no OpenAI API key (set OPENAI_API_KEY)")
+        else:
+            options = {"timeout": timeout_for(self.base_url), "trust_env": not _is_loopback(httpx.URL(self.base_url).host)}
+        async with httpx.AsyncClient(**options) as client:
             async with client.stream(
                 "POST",
                 f"{self.base_url}/responses",
-                headers={"Authorization": f"Bearer {key}"},
+                headers={"Authorization": f"Bearer {key}"} if key else {},
                 json=body,
             ) as response:
                 self.timing.mark_headers()

@@ -544,6 +544,20 @@ final class AppState: ObservableObject {
             UserDefaults(suiteName: "com.apple.HIToolbox")?.array(forKey: "AppleEnabledInputSources") as? [[String: Any]])
     }
 
+    var customEndpoint: CustomEndpoint? {
+        let api = CustomEndpoint.API(rawValue: defaults.string(forKey: "customAPI") ?? "") ?? .chat
+        return CustomEndpoint(defaults.string(forKey: "customBaseURL") ?? "", api: api)
+    }
+
+    func applyCustom(_ endpoint: CustomEndpoint, model id: String) {
+        defaults.set(endpoint.base, forKey: "customBaseURL")
+        defaults.set(endpoint.api.rawValue, forKey: "customAPI")
+        defaults.set(id, forKey: "customModel")
+        provider = CustomEndpoint.name
+        model = id
+        brainSettingsChanged()
+    }
+
     var providerSpec: String { BrainLaunch.spec(provider: provider, model: model) }
 
     /// Voice flags for the brain we start (a brain someone else runs keeps its own).
@@ -610,12 +624,16 @@ final class AppState: ObservableObject {
     /// its config file); nil for the company's own API. The onboarding key
     /// check sends the key there, as the brain will.
     func brainBaseURL(vendor: String) -> String? {
-        Disclosure.baseURL(vendor: vendor, env: ProcessInfo.processInfo.environment, configText: brainConfigText)
+        if vendor == CustomEndpoint.vendor, provider == CustomEndpoint.name { return customEndpoint?.base }
+        return Disclosure.baseURL(vendor: vendor, env: ProcessInfo.processInfo.environment, configText: brainConfigText)
     }
 
     /// Who receives per-app notes (the planner only), named like the disclosure.
     var notesRecipient: String? {
-        Disclosure.notesRecipient(provider: provider, model: model, localBaseURL: localBaseURL)
+        if provider == CustomEndpoint.name {
+            return Disclosure.recipient(spec: CustomEndpoint.vendor, baseURL: { _ in customEndpoint?.base })
+        }
+        return Disclosure.notesRecipient(provider: provider, model: model, localBaseURL: localBaseURL)
     }
 
     var disclosureText: String {
@@ -812,8 +830,18 @@ final class AppState: ObservableObject {
     lazy var ensureBrain: (String, @escaping (BrainProcess.Outcome) -> Void) -> Void = { [unowned self] url, done in
         let accounts = self.brainAccounts
         let read = self.brainKeys
+        let custom = !self.firstLook && self.provider == CustomEndpoint.name
+        let endpoint = custom ? self.customEndpoint : nil
+        if custom && endpoint == nil {
+            done(.failed("Set a valid custom Base URL in Settings > Models."))
+            return
+        }
         self.brain.ensure(brainURL: url, providerSpec: self.brainProviderSpec, arguments: self.brainArguments,
-                          keys: { read(accounts) }, done: done)
+                          endpoint: endpoint, keys: {
+            var keys = read(accounts)
+            if let account = endpoint?.account { keys[CustomEndpoint.keyName] = read([account])[account] }
+            return keys
+        }, done: done)
     }
 
     /// No session can open (the brain did not start, for example after a

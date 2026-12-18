@@ -245,6 +245,31 @@ import Testing
         #expect(!BrainProcess.listening(host: "127.0.0.1", port: port))
     }
 
+    @Test(.enabled(if: BrainProcessTests.hasVenv)) func customEndpointIsChildOnly() throws {
+        let b = repoBrain("custom")
+        defer { b.stop() }
+        let original = b.baseEnvironment
+        let endpoint = try #require(CustomEndpoint("http://127.0.0.1:8123/v1", api: .responses))
+        let port = freePort()
+        let out = b.start(host: "127.0.0.1", port: port, providerSpec: "openai-compatible:vision",
+                          endpoint: endpoint, keys: [CustomEndpoint.keyName: Self.syntheticKey])
+        try #require(out == .started)
+        let env = try #require(b.process?.environment)
+        #expect(env["FREEFALL_OPENAI_COMPATIBLE_BASE_URL"] == endpoint.base)
+        #expect(env["FREEFALL_APP_CUSTOM_API"] == "responses")
+        #expect(env["FREEFALL_OPENAI_BASE_URL"] == original["FREEFALL_OPENAI_BASE_URL"])
+        #expect(env[CustomEndpoint.keyName] == Self.syntheticKey)
+        #expect(!b.logTail().contains(Self.syntheticKey))
+        #expect(b.logTail().contains("provider=openai-compatible:vision"))
+        b.stop()
+        let next = b.start(host: "127.0.0.1", port: freePort(), providerSpec: "fake:demo", keys: [:])
+        try #require(next == .started)
+        let clean = try #require(b.process?.environment)
+        #expect(clean[CustomEndpoint.keyName] == nil)
+        #expect(clean["FREEFALL_APP_CUSTOM_API"] == nil)
+        #expect(clean["FREEFALL_OPENAI_COMPATIBLE_BASE_URL"] == original["FREEFALL_OPENAI_COMPATIBLE_BASE_URL"])
+    }
+
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func keychainKeyReachesTheChildOnly() throws {
         let b = repoBrain("key")
         let port = freePort()

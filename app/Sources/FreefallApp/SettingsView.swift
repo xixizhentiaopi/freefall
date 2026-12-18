@@ -152,6 +152,8 @@ struct SettingsView: View {
         }
     }
 
+    @ViewState var editingCustom = false
+
     var brainSection: some View {
         Section(header: FormHeader("Brain")) {
             LabeledContent("Brain") {
@@ -173,18 +175,27 @@ struct SettingsView: View {
             }
             LabeledContent("Provider and model") {
                 HStack {
-                    Picker("", selection: Binding(get: { state.provider }, set: { name in
+                    Picker("", selection: Binding(get: { editingCustom ? CustomEndpoint.name : state.provider }, set: { name in
+                        editingCustom = name == CustomEndpoint.name
+                        if editingCustom || name == state.provider { return }
+                        keyAccount = BrainLaunch.provider(named: name).keyAccount ?? "OPENAI_API_KEY"
                         state.provider = name
                         state.model = ModelChoice.preselectedModel(provider: name)
                         state.brainSettingsChanged()
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
-                        .onSubmit { state.brainSettingsChanged() }
+                    if !editingCustom && state.provider != CustomEndpoint.name {
+                        TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
+                            .onSubmit { state.brainSettingsChanged() }
+                    }
                 }
             }
-            ModelPicksNote(provider: state.provider, model: state.model)
+            if editingCustom || state.provider == CustomEndpoint.name {
+                CustomEndpointForm(state: state) { editingCustom = false }
+            } else {
+                ModelPicksNote(provider: state.provider, model: state.model)
+            }
             ChatGPTPlanRow(state: state)
         }
     }
@@ -210,7 +221,7 @@ struct SettingsView: View {
     var models: some View {
         Form {
             brainSection
-            Section(header: FormHeader("API keys")) {
+            Section(header: FormHeader("API keys for built-in providers")) {
                 Picker("Key", selection: $keyAccount) {
                     ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
                 }
