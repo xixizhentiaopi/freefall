@@ -15,6 +15,7 @@ extension OnboardingView {
     static let manualProviders: [(value: String, title: String)] = [
         ("OpenAI", "OpenAI"), ("Anthropic", "Anthropic"), ("Gemini", "Gemini"),
         ("OpenRouter", "OpenRouter"), ("DeepSeek", "DeepSeek"), ("Local", "Ollama"),
+        (CustomEndpoint.name, "Custom"),
     ]
 
     var chosen: BrainLaunch.Provider { BrainLaunch.provider(named: state.provider) }
@@ -37,11 +38,19 @@ extension OnboardingView {
         let model = provider == state.provider ? state.model : ModelChoice.preselectedModel(provider: provider)
         let r = Disclosure.recipients(provider: provider, model: model, liveProvider: nil,
                                       openAIKey: state.keyIsSaved("OPENAI_API_KEY"),
-                                      localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal)
+                                      localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal,
+                                      baseURL: { state.brainBaseURL(vendor: $0) })
         return r.isEmpty ? "Data stays on this Mac" : "Data goes to \(Disclosure.list(r))"
     }
 
     func pick(_ name: String) {
+        editingCustom = name == CustomEndpoint.name
+        if editingCustom {
+            manualOpen = true
+            keyDraft = KeychainDraft()
+            keyCheck = .idle
+            return
+        }
         let before = state.provider
         state.chooseModel(name)  // restarts a running brain (Run onboarding again)
         if state.provider != before {
@@ -164,7 +173,7 @@ extension OnboardingView {
     func accountRow(_ cli: AgentCLI) -> some View {
         let selected: Bool = {
             switch cli.route {
-            case .provider(let name): return state.provider == name
+            case .provider(let name): return !editingCustom && state.provider == name
             case .manual: return false
             }
         }()
@@ -212,18 +221,35 @@ extension OnboardingView {
 
     @ViewBuilder var manualSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { withAnimation(pageAnimation) { manualOpen = !showManual } } label: {
-                Label("Configure manually", systemImage: showManual ? "chevron.down" : "chevron.right")
-                    .labelStyle(.titleAndIcon)
+            HStack {
+                Button {
+                    withAnimation(pageAnimation) {
+                        manualOpen = !showManual
+                        editingCustom = false
+                    }
+                } label: {
+                    Label("Configure manually", systemImage: showManual ? "chevron.down" : "chevron.right")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(OBTextButton())
+                .obControl("Configure manually", hint: "Choose a provider or a custom Base URL",
+                           value: showManual ? "Open" : "Closed")
+                if !showManual {
+                    Button("Custom Base URL") { pick(CustomEndpoint.name) }
+                        .buttonStyle(OBTextButton(accent: true))
+                        .obControl("Custom Base URL", hint: "Configure an OpenAI-compatible model server")
+                }
             }
-            .buttonStyle(OBTextButton())
-            .obControl("Configure manually", hint: "An API key, kept in the Keychain, or a model running on this Mac",
-                       value: showManual ? "Open" : "Closed")
             if showManual {
                 VStack(alignment: .leading, spacing: 10) {
                     OBSegments(label: "Provider", options: Self.manualProviders,
-                               selection: Binding(get: { state.provider }, set: { pick($0) }))
-                    if Self.manualProviders.contains(where: { $0.value == state.provider }) {
+                               selection: Binding(get: { editingCustom ? CustomEndpoint.name : state.provider }, set: { pick($0) }))
+                    if editingCustom || state.provider == CustomEndpoint.name {
+                        CustomEndpointForm(state: state, changed: { editingCustom = true }) { editingCustom = false }
+                        if !editingCustom {
+                            Text(dataLine(state.provider)).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink)
+                        }
+                    } else if Self.manualProviders.contains(where: { $0.value == state.provider }) {
                         if state.provider == "Local" {
                             Text(BrainLaunch.localPullHint(model: state.model))
                                 .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)

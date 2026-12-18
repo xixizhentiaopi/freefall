@@ -26,3 +26,19 @@ import Testing
         #expect(known.contains(choice.value), "\(choice.value) is not in BrainLaunch.providers")
     }
 }
+
+@MainActor
+@Test func customPlannerIsReachableAndDisclosedInSetup() async throws {
+    let state = onboardingState()
+    let initial = await spoken(.agent, state)
+    #expect(initial.contains { $0.label == "Custom Base URL" })
+    let endpoint = try #require(CustomEndpoint("https://gateway.example/v1", api: .chat))
+    state.applyCustom(endpoint, model: "vision")
+    let labels = await spoken(.agent, state).map(\.label)
+    for label in ["Provider: Custom", "Base URL", "Apply custom model"] {
+        #expect(labels.contains(label))
+    }
+    let view = OnboardingView(state: state, flow: .walked(to: .agent))
+    #expect(view.dataLine("Custom").contains("gateway.example"))
+    #expect(state.providerSpec == "openai-compatible:vision")
+}

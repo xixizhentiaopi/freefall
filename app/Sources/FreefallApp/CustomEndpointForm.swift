@@ -11,7 +11,9 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 struct CustomEndpointForm: View {
+    @Environment(\.onboardingStatic) private var isStatic
     @ObservedObject var state: AppState
+    var changed: () -> Void = {}
     let applied: () -> Void
     @ViewState private var base = ""
     @ViewState private var api = CustomEndpoint.API.chat
@@ -30,8 +32,15 @@ struct CustomEndpointForm: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("OpenAI-compatible planner for the brain started by this app. Apply to send screenshots to this server.")
                 .font(T.callout).foregroundStyle(P.ink2)
-            TextField("Base URL", text: $base, prompt: Text("Base URL · https://gateway.example/v1"))
-                .onChange(of: base) { _, _ in key = ""; models = []; note = "" }
+            Group {
+                if isStatic {
+                    OBFieldLook(text: "Base URL · https://gateway.example/v1", placeholder: true)
+                } else {
+                    TextField("Base URL", text: $base, prompt: Text("Base URL · https://gateway.example/v1"))
+                        .onChange(of: base) { _, _ in key = ""; models = []; note = "" }
+                }
+            }
+            .obControl("Base URL", hint: "Enter the server address including its API version")
             if endpoint == nil {
                 Text("Use HTTPS or local HTTP. Omit credentials, query strings and the API method.")
                     .font(T.callout).foregroundStyle(P.ink2)
@@ -39,15 +48,20 @@ struct CustomEndpointForm: View {
             Picker("API", selection: $api) {
                 ForEach(CustomEndpoint.API.allCases, id: \.self) { Text($0.rawValue) }
             }
-            SecureField("Custom API key", text: $key, prompt: Text(
-                endpoint.map { KeychainStore.has(account: $0.account) } == true
-                    ? "Saved for this URL · type to replace" : "Custom API key (optional)"))
-            HStack {
-                TextField("Model", text: $model, prompt: Text("Vision model ID"))
-                if !models.isEmpty {
-                    Menu("Choose") {
-                        ForEach(models, id: \.self) { name in Button(name) { model = name } }
-                    }.fixedSize()
+            if isStatic {
+                OBFieldLook(text: "Custom API key (optional)", placeholder: true)
+                OBFieldLook(text: "Vision model ID", placeholder: true)
+            } else {
+                SecureField("Custom API key", text: $key, prompt: Text(
+                    endpoint.map { KeychainStore.has(account: $0.account) } == true
+                        ? "Saved for this URL · type to replace" : "Custom API key (optional)"))
+                HStack {
+                    TextField("Model", text: $model, prompt: Text("Vision model ID"))
+                    if !models.isEmpty {
+                        Menu("Choose") {
+                            ForEach(models, id: \.self) { name in Button(name) { model = name } }
+                        }.fixedSize()
+                    }
                 }
             }
             HStack {
@@ -55,6 +69,7 @@ struct CustomEndpointForm: View {
                 Button("Test connection") { run(listing: false) }.disabled(id.isEmpty)
                 Spacer()
                 Button("Apply") { save() }.disabled(id.isEmpty)
+                    .obControl("Apply custom model", hint: "Save this server, key and model for Freefall")
                 if busy { ProgressView().controlSize(.small) }
             }.disabled(endpoint == nil)
             Text("Test sends a short text request that may incur a charge. No screenshot is sent during testing.")
@@ -68,6 +83,9 @@ struct CustomEndpointForm: View {
             base = state.customEndpoint?.base ?? CustomEndpoint(configured, api: .chat)?.base ?? ""
             api = state.customEndpoint?.api ?? .chat
             model = state.provider == CustomEndpoint.name ? state.model : state.defaults.string(forKey: "customModel") ?? ""
+        }
+        .onChange(of: [base, api.rawValue, model, key]) { _, _ in
+            if endpoint != state.customEndpoint || id != state.model || !token.isEmpty { changed() }
         }
         .onChange(of: model) { _, _ in note = "" }
         .onChange(of: key) { _, _ in
