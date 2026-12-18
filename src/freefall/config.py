@@ -151,6 +151,20 @@ def ws_proxy(url: str) -> bool | None:
     return None if _is_loopback(urlsplit(url).hostname) else True
 
 
+_LAN_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def _app_lan_allowed(vendor: str, url: str, host: str) -> bool:
+    """The Mac checkbox grants one URL on the custom planner only."""
+    if vendor != "openai-compatible" or os.getenv("FREEFALL_APP_LAN_BASE_URL") != url:
+        return False
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in _LAN_NETWORKS)
+
+
 def check_base_url(vendor: str, url: str) -> None:
     """Raise ValueError for a provider URL that would leak keys or screenshots.
 
@@ -169,7 +183,7 @@ def check_base_url(vendor: str, url: str) -> None:
     if parts.scheme not in ("http", "https") or not host:
         raise ValueError(f"base URL for {vendor!r} must be an http:// or https:// URL")
     cleartext_ok = os.environ.get("FREEFALL_ALLOW_CLEARTEXT_BASE_URL") == "1"
-    if parts.scheme == "http" and not _is_loopback(host) and not cleartext_ok:
+    if parts.scheme == "http" and not _is_loopback(host) and not cleartext_ok and not _app_lan_allowed(vendor, url, host):
         raise ValueError(
             f"base URL for {vendor!r} uses cleartext http:// to {host!r}, which would send keys and screenshots "
             "unencrypted; use https://, an SSH tunnel to a local port, or set FREEFALL_ALLOW_CLEARTEXT_BASE_URL=1"

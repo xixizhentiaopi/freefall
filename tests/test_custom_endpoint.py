@@ -40,3 +40,25 @@ def test_app_custom_endpoint(monkeypatch, api, custom_key):
         assert [part async for part in provider.stream([])] == ["OK"]
 
     asyncio.run(run())
+
+
+def test_lan_approval_is_scoped(monkeypatch):
+    from freefall.config import check_base_url
+
+    monkeypatch.delenv("FREEFALL_ALLOW_CLEARTEXT_BASE_URL", raising=False)
+    monkeypatch.delenv("FREEFALL_APP_LAN_BASE_URL", raising=False)
+    base = "http://10.0.0.2:15722/v1"
+    with pytest.raises(ValueError):
+        check_base_url("openai-compatible", base)
+    monkeypatch.setenv("FREEFALL_APP_LAN_BASE_URL", base)
+    monkeypatch.setenv("FREEFALL_OPENAI_COMPATIBLE_BASE_URL", base)
+    monkeypatch.setenv("FREEFALL_APP_CUSTOM_API", "chat")
+    assert get_provider("openai-compatible:test", Config()).base_url == base
+    for vendor, url in [("openai", base), ("openai-compatible", base + "/other")]:
+        with pytest.raises(ValueError):
+            check_base_url(vendor, url)
+    for host in ["example.org", "172.32.0.1", "169.254.1.1", "010.0.0.2"]:
+        url = f"http://{host}/v1"
+        monkeypatch.setenv("FREEFALL_APP_LAN_BASE_URL", url)
+        with pytest.raises(ValueError):
+            check_base_url("openai-compatible", url)

@@ -246,6 +246,7 @@ public final class BrainProcess {
         let token = BrainLaunch.newOwnerToken()
         var env = BrainLaunch.childEnvironment(base: baseEnvironment, keys: keys, ownerToken: token)
         env.removeValue(forKey: "FREEFALL_APP_CUSTOM_API")
+        env.removeValue(forKey: CustomEndpoint.lanEnv)
         if let endpoint { env.merge(endpoint.environment(spec: providerSpec)) { _, custom in custom } }
         p.environment = env
         let log = logURL

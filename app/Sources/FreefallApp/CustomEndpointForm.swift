@@ -24,7 +24,8 @@ struct CustomEndpointForm: View {
     @ViewState private var note = ""
     @ViewState private var appliedKey = false
 
-    private var endpoint: CustomEndpoint? { CustomEndpoint(base, api: api) }
+    @ViewState private var approvedBase: String?
+    private var endpoint: CustomEndpoint? { CustomEndpoint(base, api: api, allowLANHTTP: approvedBase == base) }
     private var id: String { model.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var token: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -41,8 +42,15 @@ struct CustomEndpointForm: View {
                 }
             }
             .obControl("Base URL", hint: "Enter the server address including its API version")
-            if endpoint == nil {
-                Text("Use HTTPS or local HTTP. Omit credentials, query strings and the API method.")
+            if CustomEndpoint(base, api: api, allowLANHTTP: true)?.usesLANHTTP == true {
+                Toggle("Allow HTTP for this LAN address", isOn: Binding(
+                    get: { approvedBase == base },
+                    set: { approvedBase = $0 ? base : nil; changed() }
+                )).toggleStyle(.checkbox)
+                Text("Only use this on a trusted network. HTTP sends your key and screenshots without encryption.")
+                    .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            } else if endpoint == nil {
+                Text("Include https:// or http:// and the API version. HTTP requires localhost or a private IPv4 address.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             Picker("API", selection: $api) {
@@ -81,6 +89,7 @@ struct CustomEndpointForm: View {
         .onAppear {
             let configured = state.brainBaseURL(vendor: CustomEndpoint.vendor) ?? ""
             base = state.customEndpoint?.base ?? CustomEndpoint(configured, api: .chat)?.base ?? ""
+            approvedBase = state.customEndpoint?.usesLANHTTP == true ? base : nil
             api = state.customEndpoint?.api ?? .chat
             model = state.provider == CustomEndpoint.name ? state.model : state.defaults.string(forKey: "customModel") ?? ""
         }
@@ -122,6 +131,10 @@ struct CustomEndpointForm: View {
                 let request = try endpoint.request(model: selected, key: credential)
                 let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                if listing && http.statusCode == 404 {
+                    note = "This server has no model list. Enter the model ID and use Test connection."
+                    return
+                }
                 guard (200...299).contains(http.statusCode) else {
                     note = "HTTP \(http.statusCode)." + (listing ? " You can enter a model ID manually." : " Check the URL, API, key and model.")
                     return

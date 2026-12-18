@@ -14,14 +14,28 @@ public struct CustomEndpoint: Equatable, Sendable {
     public let base: String
     public let api: API
 
-    public init?(_ input: String, api: API) {
+    public static let lanEnv = "FREEFALL_APP_LAN_BASE_URL"
+    public let usesLANHTTP: Bool
+
+    // Only canonical RFC 1918 IPv4 literals qualify. Avoid DNS and alternate IP spellings.
+    private static func privateIPv4(_ host: String) -> Bool {
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard octets.count == 4, octets.map({ String($0) }).joined(separator: ".") == host else { return false }
+        return octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1]))
+            || (octets[0] == 192 && octets[1] == 168)
+    }
+
+    public init?(_ input: String, api: API, allowLANHTTP: Bool = false) {
         var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         while value.hasSuffix("/") { value.removeLast() }
-        guard KeyCheck.brainAllows(baseURL: value), let parts = URLComponents(string: value),
+        guard let parts = URLComponents(string: value) else { return nil }
+        let lan = parts.scheme?.lowercased() == "http" && Self.privateIPv4(parts.percentEncodedHost ?? "")
+        guard KeyCheck.brainAllows(baseURL: value, allowCleartext: lan && allowLANHTTP),
               parts.query == nil, parts.fragment == nil, parts.port.map({ (1...65535).contains($0) }) ?? true,
               !value.contains("\\"), !value.contains(where: { $0.isWhitespace }),
               !["/chat/completions", "/responses", "/models"].contains(where: value.hasSuffix)
         else { return nil }
+        usesLANHTTP = lan
         base = value
         self.api = api
     }
@@ -31,8 +45,10 @@ public struct CustomEndpoint: Equatable, Sendable {
     }
 
     public func environment(spec: String) -> [String: String] {
-        ["FREEFALL_OPENAI_COMPATIBLE_BASE_URL": base, "FREEFALL_PROVIDER": spec,
-         "FREEFALL_APP_CUSTOM_API": api == .responses ? "responses" : "chat"]
+        var env = ["FREEFALL_OPENAI_COMPATIBLE_BASE_URL": base, "FREEFALL_PROVIDER": spec,
+                   "FREEFALL_APP_CUSTOM_API": api == .responses ? "responses" : "chat"]
+        if usesLANHTTP { env[Self.lanEnv] = base }
+        return env
     }
 
     public func request(model: String?, key: String) throws -> URLRequest {

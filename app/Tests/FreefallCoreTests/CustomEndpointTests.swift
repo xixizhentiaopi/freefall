@@ -43,3 +43,19 @@ import Testing
         }
     }
 }
+
+extension CustomEndpointTests {
+    @Test func lanHTTPRequiresExplicitApproval() throws {
+        for host in ["10.0.0.2", "172.16.0.1", "172.31.255.254", "192.168.1.2"] {
+            let base = "http://\(host):15722/v1"
+            #expect(CustomEndpoint(base, api: .chat) == nil)
+            let endpoint = try #require(CustomEndpoint(base, api: .chat, allowLANHTTP: true))
+            #expect(endpoint.environment(spec: "openai-compatible:test")[CustomEndpoint.lanEnv] == base)
+            let request = try endpoint.request(model: "vision", key: "")
+            #expect(request.url?.absoluteString == base + "/chat/completions")
+        }
+        for host in ["example.org", "172.32.0.1", "169.254.1.1", "10.0.0.1.example.org", "user@10.0.0.2", "010.0.0.2"] {
+            #expect(CustomEndpoint("http://\(host)/v1", api: .chat, allowLANHTTP: true) == nil)
+        }
+    }
+}

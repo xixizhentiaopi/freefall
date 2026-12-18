@@ -546,10 +546,12 @@ final class AppState: ObservableObject {
 
     var customEndpoint: CustomEndpoint? {
         let api = CustomEndpoint.API(rawValue: defaults.string(forKey: "customAPI") ?? "") ?? .chat
-        return CustomEndpoint(defaults.string(forKey: "customBaseURL") ?? "", api: api)
+        let base = defaults.string(forKey: "customBaseURL") ?? ""
+        return CustomEndpoint(base, api: api, allowLANHTTP: defaults.string(forKey: "customLANApproval") == base)
     }
 
     func applyCustom(_ endpoint: CustomEndpoint, model id: String) {
+        defaults.set(endpoint.usesLANHTTP ? endpoint.base : nil, forKey: "customLANApproval")
         defaults.set(endpoint.base, forKey: "customBaseURL")
         defaults.set(endpoint.api.rawValue, forKey: "customAPI")
         defaults.set(id, forKey: "customModel")

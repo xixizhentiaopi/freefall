@@ -536,6 +536,8 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **Can I use my own OpenAI-compatible gateway on Mac?** Choose Custom under Configure manually on the first Agent screen or in Settings > Models. Enter the Base URL (for example `https://gateway.example/v1`, or `http://127.0.0.1:8000/v1` for a local server), choose Chat Completions or Responses and optionally enter a key. Use Fetch models or type a vision model ID. Test connection sends a short text request that may cost money. It does not test image support or streaming. Click Apply to use the planner. The server must support streaming and images.
 
+For HTTP on a trusted LAN, enter a private IPv4 URL such as `http://192.168.1.20:8000/v1` and check **Allow HTTP for this LAN address**. HTTP exposes your key and screenshots to anyone able to read the traffic. Approval applies only to this exact custom URL. Prefer HTTPS.
+
 The app saves the key in Keychain separately for each Base URL. A blank key field keeps the saved key for that URL. These settings affect only the brain the app starts. They leave your shell, ChatGPT sign-in, speech, Live and safety checker settings unchanged. Only choose a server you trust with screen images.
 
 **My Ollama-compatible endpoint requires a Bearer key.** Set `OLLAMA_API_KEY` in the environment of the process that starts the brain, and the gateway's URL in the brain's config (`~/.config/freefall/config.toml`):
