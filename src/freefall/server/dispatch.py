@@ -13,6 +13,7 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
+from ..commands import VERBS
 from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
 from ..elements import _clean_text
 from ..platforms import resolve_platform
@@ -378,6 +379,34 @@ RECOVERY_HINTS = {
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and ask the user to switch to Drive mode.",
 }
+# These descriptions reach History and brain.log. Never copy a client's
+# free-form error, a model command line or an accessibility label into them.
+_FAILURES = {
+    "open_failed": "the operating system could not open the application or folder",
+    "open_timeout": "the application did not open in time",
+    "target_changed": "the target application changed before input could be delivered",
+    "no acknowledgement": "the desktop client did not acknowledge the command",
+    "no element table": "no accessibility elements were available for this frame",
+    "held": "screen sharing paused or the frame was no longer current",
+    "bad_command": "the desktop client could not parse the command",
+    "mode_unavailable": "the desktop client cannot act in this mode",
+    "ax_focus_failed": "the accessibility service could not focus the target",
+    "accessibility": "the accessibility service refused the operation",
+}
+
+
+def command_failure(verb, extra):
+    action = verb if verb in VERBS or verb in ELEMENT_REF_VERBS else "command"
+    if extra.get("not_confirmed"):
+        return f"{action} was not confirmed"
+    if extra.get("verdict") == "deny":
+        return f"{action} was blocked by the safety check"
+    error = extra.get("error")
+    code = error.partition(":")[0].strip() if isinstance(error, str) else ""
+    hint = RECOVERY_HINTS.get(code) or _FAILURES.get(code)
+    return f"{action} failed: {hint}" if hint else f"the desktop client could not complete {action}"
+
+
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
@@ -564,7 +593,7 @@ class SessionBrain(Brain):
                 self._recoveries += 1
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
-                self.killswitch.trigger("command failed or denied")
+                self.killswitch.trigger(command_failure(cmd.verb, timing.extra))
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -603,7 +632,7 @@ class SessionBrain(Brain):
             self._recoveries += 1
             self.feedback.append(why)
         else:
-            self.killswitch.trigger("command failed or denied")
+            self.killswitch.trigger("type failed: text exceeded the Windows input limit")
         return True
 
     async def report(self, timing):

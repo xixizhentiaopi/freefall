@@ -1585,6 +1585,7 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    not_confirmed: bool = False
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2093,6 +2094,7 @@ class SafetyGate:
             if ok:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
             else:
+                v.not_confirmed = True
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
         if v.action != "deny":
             if cmd.verb == "hold":

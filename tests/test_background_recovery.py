@@ -446,3 +446,47 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     opened = [r for r in results if r.command.verb == "open"]
     assert len(opened) == 1 and opened[0].error is None
     assert opened[0].opened_app == ("Other" if mode == "drive" else None)
+
+
+def test_history_reports_client_error_without_payload(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    planner(monkeypatch, [['open "PrivateApp"']], [])
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="please start my program and find its settings")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await refuse(ws, c, "open_failed: PrivateApp")
+            event = await until(ws, "error", code="stopped")
+            assert "open failed" in event["message"]
+            assert "PrivateApp" not in event["message"]
+            task = await until(ws, "task.updated", state="stopped")
+            assert event["message"] in task["notes"]
+
+    asyncio.run(run())
+
+
+def test_command_failures_never_echo_untrusted_text():
+    from freefall.server.dispatch import command_failure
+
+    assert command_failure("press", {"verdict": "deny", "not_confirmed": True}) == "press was not confirmed"
+    assert "safety check" in command_failure("type", {"verdict": "deny"})
+    assert "PrivateApp" not in command_failure("PrivateApp", {"error": "PrivateApp"})
+    assert "PrivateApp" not in command_failure("type", {"error": "background_focus: PrivateApp"})
+
+
+def test_history_reports_unconfirmed_action(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    planner(monkeypatch, [["press cmd+delete"]], [])
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="organize documents")
+            question = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=question["confirm_id"], approved=False)
+            task = await until(ws, "task.updated", state="stopped")
+            assert task["notes"] == ["Task stopped: press was not confirmed"]
+
+    asyncio.run(run())
